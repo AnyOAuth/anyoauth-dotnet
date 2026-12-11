@@ -1,55 +1,66 @@
 # AnyOAuth.SDK
 
-AnyOAuth confidential-backend SDK 0.1.0. Generated from the OpenAPI contract.
-Public endpoint methods accept a parameter object/map using the names below and return
-JSON values validated by the generated descriptors in contract.json. Additional response
-fields are accepted; required fields, types, nullability, constants and enums are checked.
+Google and GitHub login for your app. [Quickstart](https://anyoauth.com/docs/) · [Frontend integrations](https://anyoauth.com/docs/frontend-integrations/) · [Custom integration](https://anyoauth.com/docs/custom-integration/)
 
-Build and run from this repository root (runner reads one JSON object from stdin):
+## Install
 
-```json
-[
-  [
-    "dotnet",
-    "build",
-    "test/conformance/Conformance.csproj",
-    "-o",
-    "build"
-  ],
-  [
-    "dotnet",
-    "build/Conformance.dll"
-  ]
-]
+.NET 10: `dotnet add reference /absolute/path/to/anyoauth-dotnet/AnyOAuth.SDK.csproj`. Import namespace `AnyOAuth`.
+
+The new helpers are in the updated source; initial published `0.1.0` packages predate them. Registry publication and GitHub source distribution are separate steps.
+
+## Custom backend integration
+
+Register your exact callback and keep credentials on your backend. This SDK exposes the two manual methods; the managed router currently ships in the Node SDK.
+
+### Start login
+
+```csharp
+using System;
+using System.Text.Json.Nodes;
+using AnyOAuth;
+
+
+// After this call, save loginAttempt in the browser-bound server session, persist it, then redirect to url.
+using var client = new Client(Environment.GetEnvironmentVariable("ANYOAUTH_API_ORIGIN") ?? "https://api.anyoauth.com", Environment.GetEnvironmentVariable("ANYOAUTH_CLIENT_ID") ?? "YOUR_CLIENT_ID", Environment.GetEnvironmentVariable("ANYOAUTH_CLIENT_SECRET") ?? "YOUR_CLIENT_SECRET");
+var login = await client.StartLogin(new JsonObject { ["provider"] = "google", ["redirectUri"] = Environment.GetEnvironmentVariable("ANYOAUTH_REDIRECT_URI") ?? "https://your-app.example/auth/callback" });
 ```
 
-Input: {"action":"pkceChallenge","params":{"codeVerifier":"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"}}
-Output: {"ok":true,"result":"E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"}
+Save `loginAttempt` in the initiating browser's server session, persist it, then redirect to `url`.
 
-Other actions: exchangeCode, profile, revoke, providers, createTransaction,
-authorizationUrl, validateCallback. Configuration: baseUrl (defaults to
-https://api.anyoauth.com), clientId, clientSecret. Exchange parameters: code,
-codeVerifier, redirectUri. Bearer operations: accessToken. Authorization:
-provider, redirectUri, state, codeChallenge. Callback validation: callbackUrl,
-redirectUri, state, expiresAt (Unix seconds).
+### Complete login
 
-Persist the transaction in the initiating browser's server session, bind the exact
-registered callback, and atomically consume it even on denial. Exchange once;
-identify users by subject and create your own application session. Null profile
-fields remain null. Helpers do not provide storage or account linking.
+```csharp
+using System;
+using System.Text.Json.Nodes;
+using AnyOAuth;
 
-Origins must be HTTPS or HTTP loopback with no path (except /), query, fragment,
-or credentials. Registered callbacks must be HTTPS or HTTP loopback without
-query, fragment, or credentials. Callback base strings must match exactly.
-The HTTP timeout is 10 seconds, redirects are rejected, and requests are never
-automatically retried. Errors expose status, code and message, without request
-details. Local validation errors have status 0 and code invalid_argument;
-network failures use transport_error and malformed responses protocol_error.
-Never log codes, secrets, verifiers or tokens. These packages are not published.
 
-After building, run the local mock-HTTP and helper checks with
-`node test/conformance/check.mjs`. This needs Node.js only for the test harness;
-the SDK and stdin runner use their native language runtime. Tests never use a live API.
+// Inside your callback route: session is the initiating browser's server-side session.
+// pendingLogin is the loginAttempt you saved before redirecting. Reject a missing session/attempt.
+using var client = new Client(Environment.GetEnvironmentVariable("ANYOAUTH_API_ORIGIN") ?? "https://api.anyoauth.com", Environment.GetEnvironmentVariable("ANYOAUTH_CLIENT_ID") ?? "YOUR_CLIENT_ID", Environment.GetEnvironmentVariable("ANYOAUTH_CLIENT_SECRET") ?? "YOUR_CLIENT_SECRET");
+var result = await client.CompleteLogin(new JsonObject { ["loginAttempt"] = session["pendingLogin"]!.DeepClone() });
+```
+
+Here `session.pendingLogin` (or its language equivalent) is the saved attempt, not a global value. Keep it for `pending`; clear it for terminal results. Only `succeeded` with `profile` creates your application's session. Use `profile.subject` as the user key, rotate your session ID, and destroy that session on logout. Names and emails may be null.
+
+Attempts expire in ten minutes and terminal results are one-time. On an uncertain retrieval failure, start again rather than automatically retrying. [Custom integration guide](https://anyoauth.com/docs/custom-integration/).
+
+## Reference and compatibility
+
+[sdk.json](sdk.json) defines public methods, inputs, outputs and supported managed integrations. [schema.json](schema.json) contains HTTP and SDK models. Field names stay camelCase; methods use the language's normal casing. Existing SDK methods and HTTP payloads remain compatible.
+
+- `StartLogin`
+- `CompleteLogin`
+- `GetProfile`
+- `GetProviders`
+- `RevokeProfileToken`
+- `CreateLoginAttempt`
+- `CreateLoginURL`
+- `ValidateLoginCallback`
+
+## Verify
+
+Run `node verify.mjs` with the native toolchain installed. Tests use local fixtures, not production credentials.
 
 License: MIT.
 
@@ -57,8 +68,4 @@ License: MIT.
 
 Repository: https://github.com/AnyOAuth/anyoauth-dotnet
 
-GitHub prerelease: https://github.com/AnyOAuth/anyoauth-dotnet/releases/tag/v0.1.0
-
-Clone this repository, then run `node verify.mjs` with the native toolchain installed to build and execute the package's conformance suite. Source is generated in the AnyOAuth monorepo; propose changes there so every language stays aligned. GitHub hosts source archives and checksums. Package registry publication is separate.
-
-This initial source release has full advertised-method conformance coverage. Runtime line/branch coverage for the whole language matrix remains a separate release gate; see https://anyoauth.com/docs/libraries/.
+Initial source prerelease: https://github.com/AnyOAuth/anyoauth-dotnet/releases/tag/v0.2.0. See the installation section for availability of the new API. Source is generated in the AnyOAuth monorepo; propose changes there so every language stays aligned. Registry publication and GitHub distribution are separate release steps.
